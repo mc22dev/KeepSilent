@@ -177,7 +177,11 @@
                 // Request microphone access
                 console.log('Requesting microphone access...');
                 const stream = await navigator.mediaDevices.getUserMedia({
-                    audio: true
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: false,
+                        autoGainControl: false
+                    }
                 });
                 console.log('Microphone access granted');
 
