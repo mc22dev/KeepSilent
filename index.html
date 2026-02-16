@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Noise Level Monitor</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #1a1a1a;
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+        }
+
+        #header {
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        #bargraph {
+            display: flex;
+            flex-direction: column-reverse;
+            width: 50%;
+            height: 70vh;
+            border: 4px solid #333;
+            border-radius: 10px;
+            background-color: #000;
+            padding: 5px;
+            box-sizing: border-box;
+        }
+
+        .block {
+            flex: 1;
+            margin: 2px;
+            border-radius: 4px;
+            opacity: 0.1;
+            transition: opacity 0.05s ease-in-out, box-shadow 0.05s ease-in-out;
+        }
+
+        .block.green { background-color: #2ecc71; }
+        .block.orange { background-color: #f39c12; }
+        .block.red { background-color: #e74c3c; }
+
+        .block.active {
+            opacity: 1;
+        }
+
+        .block.active.green { box-shadow: 0 0 15px #2ecc71; }
+        .block.active.orange { box-shadow: 0 0 15px #f39c12; }
+        .block.active.red { box-shadow: 0 0 15px #e74c3c; }
+
+        #controls {
+            margin-top: 30px;
+            z-index: 10;
+        }
+
+        button {
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            cursor: pointer;
+            background-color: #3498db;
+            color: white;
+            border: none;
+            border-radius: 50px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            transition: transform 0.1s, background-color 0.2s;
+        }
+
+        button:active {
+            transform: scale(0.95);
+            background-color: #2980b9;
+        }
+
+        #status {
+            margin-top: 10px;
+            font-size: 0.9rem;
+            color: #888;
+        }
+
+        /* Fullscreen styles */
+        :fullscreen #controls { display: none; }
+        :-webkit-full-screen #controls { display: none; }
+    </style>
+</head>
+<body>
+    <div id="header">
+        <h1>Noise Level</h1>
+    </div>
+
+    <div id="bargraph">
+        <div class="block green" id="block-0"></div>
+        <div class="block green" id="block-1"></div>
+        <div class="block green" id="block-2"></div>
+        <div class="block orange" id="block-3"></div>
+        <div class="block orange" id="block-4"></div>
+        <div class="block orange" id="block-5"></div>
+        <div class="block red" id="block-6"></div>
+        <div class="block red" id="block-7"></div>
+        <div class="block red" id="block-8"></div>
+    </div>
+
+    <div id="controls">
+        <button id="startButton">START</button>
+        <div id="status">Tap START to begin monitoring</div>
+    </div>
+
+    <script>
+        const startButton = document.getElementById('startButton');
+        const status = document.getElementById('status');
+        const blocks = [];
+        for (let i = 0; i < 9; i++) {
+            blocks.push(document.getElementById(`block-${i}`));
+        }
+
+        let audioContext;
+        let analyser;
+        let microphone;
+        let dataArray;
+        let lastAlertTime = 0;
+
+        startButton.addEventListener('click', async () => {
+            try {
+                // Initialize Audio Context
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+                // Request microphone access
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: false,
+                        autoGainControl: false
+                    }
+                });
+
+                microphone = audioContext.createMediaStreamSource(stream);
+                analyser = audioContext.createAnalyser();
+                analyser.fftSize = 256;
+                analyser.smoothingTimeConstant = 0.5;
+
+                microphone.connect(analyser);
+
+                const bufferLength = analyser.fftSize;
+                dataArray = new Uint8Array(bufferLength);
+
+                // Request Fullscreen
+                const docElm = document.documentElement;
+                if (docElm.requestFullscreen) {
+                    docElm.requestFullscreen();
+                } else if (docElm.webkitRequestFullscreen) {
+                    docElm.webkitRequestFullscreen();
+                }
+
+                startButton.parentElement.style.display = 'none';
+                document.getElementById('header').style.display = 'none';
+
+                update();
+            } catch (err) {
+                console.error('Error accessing microphone:', err);
+                status.innerText = 'Microphone access denied or not available.';
+                status.style.color = '#e74c3c';
+            }
+        });
+
+        function update() {
+            requestAnimationFrame(update);
+
+            if (!analyser) return;
+
+            const timeData = dataArray;
+            analyser.getByteTimeDomainData(timeData);
+
+            // Calculate RMS (Root Mean Square) volume
+            let sumSq = 0;
+            for (let i = 0; i < timeData.length; i++) {
+                const normalized = (timeData[i] - 128) / 128;
+                sumSq += normalized * normalized;
+            }
+            const rms = Math.sqrt(sumSq / timeData.length);
+
+            // Map RMS to 0-9 level
+            // Sensitivity factor to make it responsive to normal sounds
+            const sensitivity = 8;
+            let level = Math.floor(rms * 9 * sensitivity);
+            level = Math.min(9, level);
+
+            updateVisuals(level);
+            checkAlert(level);
+        }
+
+        function updateVisuals(level) {
+            for (let i = 0; i < 9; i++) {
+                if (i < level) {
+                    blocks[i].classList.add('active');
+                } else {
+                    blocks[i].classList.remove('active');
+                }
+            }
+        }
+
+        function checkAlert(level) {
+            // Alert when level is in the red zone (at least one red block lit: level >= 7)
+            if (level >= 7) {
+                const now = Date.now();
+                if (now - lastAlertTime > 2000) { // Alert at most every 2 seconds
+                    playAlertSound();
+                    lastAlertTime = now;
+                }
+            }
+        }
+
+        function playAlertSound() {
+            if (!audioContext) return;
+
+            const osc = audioContext.createOscillator();
+            const gain = audioContext.createGain();
+
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, audioContext.currentTime); // A5
+            osc.frequency.exponentialRampToValueAtTime(440, audioContext.currentTime + 0.5);
+
+            gain.gain.setValueAtTime(0.1, audioContext.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
+
+            osc.connect(gain);
+            gain.connect(audioContext.destination);
+
+            osc.start();
+            osc.stop(audioContext.currentTime + 0.5);
+        }
+    </script>
+</body>
+</html>
