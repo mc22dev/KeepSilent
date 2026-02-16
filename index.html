@@ -110,13 +110,16 @@
 
     <div id="debug" style="position: absolute; top: 10px; left: 10px; font-size: 0.7rem; color: #444; pointer-events: none;"></div>
     <div id="controls">
-        <button id="startButton">START</button>
-        <div id="sensitivityControl" style="margin-top: 20px;">
-            <label for="sensitivityRange">Sensitivity: </label>
-            <input type="range" id="sensitivityRange" min="1" max="20" value="8" step="1">
-            <span id="sensitivityValue">8</span>
+        <div id="setup">
+            <button id="startButton">START</button>
+            <div id="sensitivityControl" style="margin-top: 20px;">
+                <label for="sensitivityRange">Sensitivity: </label>
+                <input type="range" id="sensitivityRange" min="1" max="20" value="8" step="1">
+                <span id="sensitivityValue">8</span>
+            </div>
         </div>
         <div id="status">Tap START to begin monitoring</div>
+        <button id="resetButton" style="display: none; margin-top: 20px; padding: 10px 20px; font-size: 1rem; background-color: #7f8c8d;">RESET</button>
     </div>
 
     <script>
@@ -125,6 +128,8 @@
         const sensitivityValue = document.getElementById('sensitivityValue');
         const status = document.getElementById('status');
         const debug = document.getElementById('debug');
+        const setup = document.getElementById('setup');
+        const resetButton = document.getElementById('resetButton');
         const blocks = [];
         for (let i = 0; i < 9; i++) {
             blocks.push(document.getElementById(`block-${i}`));
@@ -136,6 +141,7 @@
         let dataArray;
         let lastAlertTime = 0;
         let sensitivity = 8;
+        let isRunning = false;
 
         sensitivityRange.addEventListener('input', () => {
             sensitivity = parseInt(sensitivityRange.value);
@@ -143,17 +149,37 @@
         });
 
         startButton.addEventListener('click', async () => {
+            if (isRunning) return;
+            isRunning = true;
+            console.log('Start button clicked');
+
+            // 1. Request Fullscreen immediately
+            const docElm = document.documentElement;
             try {
+                if (docElm.requestFullscreen) {
+                    await docElm.requestFullscreen();
+                } else if (docElm.webkitRequestFullscreen) {
+                    await docElm.webkitRequestFullscreen();
+                }
+            } catch (fsErr) {
+                console.warn('Fullscreen request failed:', fsErr);
+            }
+
+            try {
+                console.log('Initializing Audio Context...');
                 // Initialize Audio Context
                 audioContext = new (window.AudioContext || window.webkitAudioContext)();
                 if (audioContext.state === 'suspended') {
                     await audioContext.resume();
                 }
+                console.log('Audio Context state:', audioContext.state);
 
                 // Request microphone access
+                console.log('Requesting microphone access...');
                 const stream = await navigator.mediaDevices.getUserMedia({
                     audio: true
                 });
+                console.log('Microphone access granted');
 
                 microphone = audioContext.createMediaStreamSource(stream);
                 analyser = audioContext.createAnalyser();
@@ -165,23 +191,24 @@
                 const bufferLength = analyser.fftSize;
                 dataArray = new Uint8Array(bufferLength);
 
-                // Request Fullscreen
-                const docElm = document.documentElement;
-                if (docElm.requestFullscreen) {
-                    docElm.requestFullscreen();
-                } else if (docElm.webkitRequestFullscreen) {
-                    docElm.webkitRequestFullscreen();
-                }
-
-                startButton.parentElement.style.display = 'none';
+                setup.style.display = 'none';
                 document.getElementById('header').style.display = 'none';
+                status.innerText = 'Monitoring active...';
 
+                console.log('Starting update loop...');
                 update();
+                resetButton.style.display = 'inline-block';
             } catch (err) {
-                console.error('Error accessing microphone:', err);
-                status.innerText = 'Microphone access denied or not available.';
+                isRunning = false;
+                console.error('Error in start process:', err);
+                status.innerText = `Error: ${err.message || 'Microphone access denied'}`;
                 status.style.color = '#e74c3c';
+                resetButton.style.display = 'inline-block';
             }
+        });
+
+        resetButton.addEventListener('click', () => {
+            location.reload(); // Simple way to reset everything
         });
 
         function update() {
