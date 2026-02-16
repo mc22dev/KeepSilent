@@ -108,14 +108,23 @@
         <div class="block red" id="block-8"></div>
     </div>
 
+    <div id="debug" style="position: absolute; top: 10px; left: 10px; font-size: 0.7rem; color: #444; pointer-events: none;"></div>
     <div id="controls">
         <button id="startButton">START</button>
+        <div id="sensitivityControl" style="margin-top: 20px;">
+            <label for="sensitivityRange">Sensitivity: </label>
+            <input type="range" id="sensitivityRange" min="1" max="20" value="8" step="1">
+            <span id="sensitivityValue">8</span>
+        </div>
         <div id="status">Tap START to begin monitoring</div>
     </div>
 
     <script>
         const startButton = document.getElementById('startButton');
+        const sensitivityRange = document.getElementById('sensitivityRange');
+        const sensitivityValue = document.getElementById('sensitivityValue');
         const status = document.getElementById('status');
+        const debug = document.getElementById('debug');
         const blocks = [];
         for (let i = 0; i < 9; i++) {
             blocks.push(document.getElementById(`block-${i}`));
@@ -126,19 +135,24 @@
         let microphone;
         let dataArray;
         let lastAlertTime = 0;
+        let sensitivity = 8;
+
+        sensitivityRange.addEventListener('input', () => {
+            sensitivity = parseInt(sensitivityRange.value);
+            sensitivityValue.innerText = sensitivity;
+        });
 
         startButton.addEventListener('click', async () => {
             try {
                 // Initialize Audio Context
                 audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioContext.state === 'suspended') {
+                    await audioContext.resume();
+                }
 
                 // Request microphone access
                 const stream = await navigator.mediaDevices.getUserMedia({
-                    audio: {
-                        echoCancellation: true,
-                        noiseSuppression: false,
-                        autoGainControl: false
-                    }
+                    audio: true
                 });
 
                 microphone = audioContext.createMediaStreamSource(stream);
@@ -185,10 +199,10 @@
                 sumSq += normalized * normalized;
             }
             const rms = Math.sqrt(sumSq / timeData.length);
+            debug.innerText = `Raw RMS: ${rms.toFixed(4)}`;
 
             // Map RMS to 0-9 level
             // Sensitivity factor to make it responsive to normal sounds
-            const sensitivity = 8;
             let level = Math.floor(rms * 9 * sensitivity);
             level = Math.min(9, level);
 
